@@ -1,0 +1,175 @@
+blueprint:
+  name: Hausakku nachts aus dem Netz laden (einfach)
+  description: >
+    Lädt den Hausspeicher in einem Zeitfenster aus dem Netz auf einen
+    einstellbaren Ziel-Ladezustand mit einstellbarem Ladestrom.
+    Getestet mit GoodWe-Wechselrichtern (Betriebsmodus "eco_charge" / "general").
+    Bei Erreichen des Ziels oder am Ende des Zeitfensters wird zurückgeschaltet
+    und der normale Ladestrom wiederhergestellt.
+  domain: automation
+  input:
+    einstellungen:
+      name: Einstellungen (Helfer)
+      icon: mdi:tune
+      input:
+        freigabe_schalter:
+          name: Schalter Nachtladung aktiv
+          description: Nur wenn dieser Schalter an ist, wird geladen.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        ziel_soc:
+          name: Ziel-Ladezustand
+          description: Zahlenwert in Prozent, bis zu dem geladen wird.
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+        ladestrom:
+          name: Ladestrom nachts
+          description: Zahlenwert in Ampere für die Netzladung.
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+        ladestrom_normal:
+          name: Ladestrom normal (tagsüber)
+          description: Zahlenwert in Ampere, der nach der Ladung wiederhergestellt wird.
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+    wechselrichter:
+      name: Wechselrichter und Batterie
+      icon: mdi:solar-power-variant
+      input:
+        betriebsmodus:
+          name: Betriebsmodus des Wechselrichters
+          selector:
+            entity:
+              filter:
+                - domain: select
+        ladestrom_begrenzung:
+          name: Batterieladestrom-Begrenzung
+          description: Einstellbarer Ladestrom des Wechselrichters in Ampere.
+          selector:
+            entity:
+              filter:
+                - domain: number
+        akku_soc:
+          name: Ladezustand der Batterie
+          selector:
+            entity:
+              filter:
+                - domain: sensor
+                  device_class: battery
+        max_strom:
+          name: Maximaler Ladestrom
+          default: 25
+          selector:
+            number:
+              min: 1
+              max: 100
+              step: 1
+              unit_of_measurement: A
+        modus_laden:
+          name: Betriebsmodus zum Laden aus dem Netz
+          default: eco_charge
+          selector:
+            text:
+        modus_normal:
+          name: Betriebsmodus für den Normalbetrieb
+          default: general
+          selector:
+            text:
+    zeiten:
+      name: Zeitfenster
+      icon: mdi:clock-outline
+      input:
+        startzeit:
+          name: Start
+          default: "00:01:00"
+          selector:
+            time:
+        endzeit:
+          name: Ende
+          default: "05:00:00"
+          selector:
+            time:
+
+mode: restart
+
+trigger_variables:
+  t_modus: !input betriebsmodus
+  t_soc: !input akku_soc
+  t_ziel: !input ziel_soc
+  t_modus_laden: !input modus_laden
+
+variables:
+  freigabe_schalter: !input freigabe_schalter
+  ziel_soc: !input ziel_soc
+  ladestrom: !input ladestrom
+  ladestrom_normal: !input ladestrom_normal
+  betriebsmodus: !input betriebsmodus
+  ladestrom_begrenzung: !input ladestrom_begrenzung
+  akku_soc: !input akku_soc
+  max_strom: !input max_strom
+  modus_laden: !input modus_laden
+  modus_normal: !input modus_normal
+
+triggers:
+  - trigger: time
+    at: !input startzeit
+    id: start
+  - trigger: time
+    at: !input endzeit
+    id: stopp
+  - trigger: template
+    value_template: >
+      {{ is_state(t_modus, t_modus_laden) and
+         states(t_soc) | float(0) >= states(t_ziel) | float(100) }}
+    id: ziel_erreicht
+
+conditions: []
+
+actions:
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: start
+          - condition: template
+            value_template: "{{ is_state(freigabe_schalter, 'on') }}"
+          - condition: template
+            value_template: >
+              {{ states(akku_soc) | float(100) < states(ziel_soc) | float(0) }}
+        sequence:
+          - action: number.set_value
+            target:
+              entity_id: "{{ ladestrom_begrenzung }}"
+            data:
+              value: "{{ [states(ladestrom) | int(10), max_strom | int] | min }}"
+          - action: select.select_option
+            target:
+              entity_id: "{{ betriebsmodus }}"
+            data:
+              option: "{{ modus_laden }}"
+
+      - conditions:
+          - condition: trigger
+            id:
+              - stopp
+              - ziel_erreicht
+          - condition: template
+            value_template: "{{ is_state(betriebsmodus, modus_laden) }}"
+        sequence:
+          - action: select.select_option
+            target:
+              entity_id: "{{ betriebsmodus }}"
+            data:
+              option: "{{ modus_normal }}"
+          - action: number.set_value
+            target:
+              entity_id: "{{ ladestrom_begrenzung }}"
+            data:
+              value: "{{ [states(ladestrom_normal) | int(25), max_strom | int] | min }}"
