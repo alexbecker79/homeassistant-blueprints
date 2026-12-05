@@ -31,3 +31,7 @@ https://github.com/alexbecker79/homeassistant-blueprints/blob/main/blueprints/au
 Max beim Ladestrom = maximaler Ladestrom des Akkus.
 
 **Wichtig:** Nur eine Automation darf den Wechselrichter steuern. Eine bestehende Automation mit derselben Aufgabe vorher deaktivieren.
+
+### Dashboard
+
+Eine passende Dashboard-Ansicht „Akku laden“ liegt in [`dashboards/akku_laden.yaml`](dashboards/akku_laden.yaml): Statuszeile („heute Nacht wird bis X % geladen“), Schalter und Regler, Akku-Anzeige und Verlauf. Einfügen: Dashboard → Stift → „+“ neben den Ansichts-Reitern → drei Punkte → „In YAML bearbeiten“ → Inhalt einfügen → Speichern. Bei anderen Anlagen die Entitäten anpassen.

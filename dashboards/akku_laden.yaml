@@ -1,0 +1,78 @@
+# Dashboard-Ansicht „Akku laden“ für den Blueprint „Hausakku nachts aus dem Netz laden (einfach)“
+# Einfügen: Dashboard öffnen → Stift (Bearbeiten) → „+“ neben den Ansichts-Reitern
+#           → drei Punkte → „In YAML bearbeiten“ → alles ersetzen → Speichern.
+# Bei anderen Anlagen die Entitäten unten anpassen (Suchen & Ersetzen).
+title: Akku laden
+path: akku-laden
+icon: mdi:battery-charging-high
+type: sections
+max_columns: 2
+sections:
+  - type: grid
+    cards:
+      - type: heading
+        heading: Nachtladung aus dem Netz
+        icon: mdi:battery-clock
+      - type: markdown
+        content: >-
+          {% set an = is_state('input_boolean.netzladung_einfach', 'on') %}
+          {% set soc = states('sensor.battery_state_of_charge') | float(0) %}
+          {% set ziel = states('input_number.netzladung_ziel_soc') | float(0) %}
+          {% set modus = states('select.goodwe_betriebsmodus_des_wechselrichters') %}
+          {% if modus == 'eco_charge' %}
+          🔌 **Lädt gerade aus dem Netz** bis {{ ziel | int }} % (jetzt {{ soc | int }} %).
+          {% elif not an %}
+          ⏸️ Nachtladung ist **aus**.
+          {% elif soc < ziel %}
+          🌙 Heute Nacht ab 00:01 wird bis **{{ ziel | int }} %** geladen
+          mit {{ states('input_number.netzladung_ladestrom') | int(0) }} A (jetzt {{ soc | int }} %).
+          {% else %}
+          ✅ Akku liegt mit {{ soc | int }} % schon über dem Ziel von {{ ziel | int }} %, es wird nicht geladen.
+          {% endif %}
+      - type: entities
+        state_color: true
+        entities:
+          - entity: input_boolean.netzladung_einfach
+            name: Nachtladung aktiv
+          - entity: input_number.netzladung_ziel_soc
+            name: Laden bis
+          - entity: input_number.netzladung_ladestrom
+            name: Ladestrom nachts
+          - entity: input_number.batterieladestrom_normal
+            name: Ladestrom normal (tagsüber)
+      - type: gauge
+        entity: sensor.battery_state_of_charge
+        name: Akku aktuell
+        min: 0
+        max: 100
+        needle: true
+        severity:
+          red: 0
+          yellow: 20
+          green: 50
+
+  - type: grid
+    cards:
+      - type: heading
+        heading: Status Wechselrichter
+        icon: mdi:solar-power-variant
+      - type: tile
+        entity: select.goodwe_betriebsmodus_des_wechselrichters
+        name: Betriebsmodus
+      - type: tile
+        entity: number.technikraum_goodwe_batterieladestrom_begrenzung
+        name: Ladestrom aktuell
+      - type: tile
+        entity: sensor.battery_power
+        name: Batterieleistung
+      - type: tile
+        entity: sensor.battery_voltage
+        name: Batteriespannung
+      - type: history-graph
+        title: Letzte 24 Stunden
+        hours_to_show: 24
+        entities:
+          - entity: sensor.battery_state_of_charge
+            name: Ladezustand
+          - entity: sensor.battery_power
+            name: Batterieleistung
