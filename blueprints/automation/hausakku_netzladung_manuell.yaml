@@ -66,6 +66,10 @@ blueprint:
               unit_of_measurement: A
         modus_laden:
           name: Betriebsmodus zum Laden aus dem Netz
+          description: >
+            Mit der GoodWe-Integration "experimental" (HACS): eco_charge.
+            Mit der offiziellen GoodWe-Integration: eco, nachdem in der SolarGo-App
+            ein Eco-Zeitplan 00:00–23:59 "Laden" mit 100 % angelegt wurde.
           default: eco_charge
           selector:
             text:
@@ -77,9 +81,6 @@ blueprint:
 
 mode: queued
 max: 5
-
-trigger_variables:
-  t_modus_laden: !input modus_laden
 
 variables:
   schalter: !input schalter
@@ -115,7 +116,7 @@ triggers:
   # Jemand anderes hat den Lademodus beendet (z. B. eine Nachtlade-Automation)
   - trigger: state
     entity_id: !input betriebsmodus
-    from: !input modus_laden
+    to: !input modus_normal
     for:
       seconds: 30
     id: fremd_beendet
@@ -141,7 +142,7 @@ actions:
               value: "{{ strom_laden }}"
           - if:
               - condition: template
-                value_template: "{{ not is_state(betriebsmodus, modus_laden) }}"
+                value_template: "{{ is_state(betriebsmodus, modus_normal) }}"
             then:
               - action: select.select_option
                 target:
@@ -156,7 +157,7 @@ actions:
         sequence:
           - if:
               - condition: template
-                value_template: "{{ is_state(betriebsmodus, modus_laden) }}"
+                value_template: "{{ not is_state(betriebsmodus, modus_normal) }}"
             then:
               - action: select.select_option
                 target:
