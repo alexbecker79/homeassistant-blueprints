@@ -74,7 +74,7 @@ Die manuelle Ladung und die Nachtladung steuern denselben Betriebsmodus und dies
 - Um 00:01 überschreibt die Nachtladung den manuell eingestellten Ladestrom.
 - Wird der manuelle Schalter während einer laufenden Nachtladung ausgeschaltet, endet auch die Nachtladung.
 
-Damit die manuelle Ladung Vorrang hat, in der Nachtlade-Automation sowohl im Start-Zweig als auch im Stopp-Zweig (Auslöser `stopp` / `ziel_erreicht`) diese Bedingung ergänzen:
+Beim Blueprint „Hausakku nachts aus dem Netz laden (einfach)“ reicht es, im optionalen Eingang „Vorrang-Schalter“ den Schalter `input_boolean.akku_sofortladung` auszuwählen. Bei einer eigenen Nachtlade-Automation sowohl im Start-Zweig als auch im Stopp-Zweig (Auslöser `stopp` / `ziel_erreicht`) diese Bedingung ergänzen:
 
 ```yaml
 - condition: state
