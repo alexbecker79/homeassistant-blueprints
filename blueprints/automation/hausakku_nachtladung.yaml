@@ -6,6 +6,11 @@ blueprint:
     Getestet mit GoodWe-Wechselrichtern (Betriebsmodus "eco_charge" / "general").
     Bei Erreichen des Ziels oder am Ende des Zeitfensters wird zurückgeschaltet
     und der normale Ladestrom wiederhergestellt.
+    Startet Home Assistant außerhalb des Zeitfensters neu und steht der
+    Wechselrichter noch im Lademodus (z. B. weil Home Assistant zum Ende des
+    Fensters nicht lief), wird ebenfalls auf Normalbetrieb zurückgestellt.
+    Optional hat ein Vorrang-Schalter (z. B. für manuelles Laden) Vorrang:
+    Solange er an ist, schaltet diese Automation weder ein noch zurück.
   domain: automation
   input:
     einstellungen:
@@ -40,6 +45,16 @@ blueprint:
             entity:
               filter:
                 - domain: input_number
+        vorrang_schalter:
+          name: Vorrang-Schalter (optional)
+          description: >
+            Schalter einer anderen Ladesteuerung, z. B. manuelles Laden.
+            Ist er an, greift diese Automation nicht ein. Leer lassen, wenn nicht benötigt.
+          default: ""
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
     wechselrichter:
       name: Wechselrichter und Batterie
       icon: mdi:solar-power-variant
@@ -117,6 +132,14 @@ variables:
   max_strom: !input max_strom
   modus_laden: !input modus_laden
   modus_normal: !input modus_normal
+  vorrang_schalter: !input vorrang_schalter
+  startzeit: !input startzeit
+  endzeit: !input endzeit
+  kein_vorrang: "{{ vorrang_schalter in ['', none] or not is_state(vorrang_schalter, 'on') }}"
+  im_zeitfenster: >
+    {% set n = now().strftime('%H:%M:%S') %}
+    {% if startzeit < endzeit %}{{ startzeit <= n < endzeit }}
+    {% else %}{{ n >= startzeit or n < endzeit }}{% endif %}
 
 triggers:
   - trigger: time
@@ -130,8 +153,13 @@ triggers:
       {{ is_state(t_modus, t_modus_laden) and
          states(t_soc) | float(0) >= states(t_ziel) | float(100) }}
     id: ziel_erreicht
+  - trigger: homeassistant
+    event: start
+    id: neustart
 
-conditions: []
+conditions:
+  - condition: template
+    value_template: "{{ kein_vorrang }}"
 
 actions:
   - choose:
@@ -162,6 +190,23 @@ actions:
               - ziel_erreicht
           - condition: template
             value_template: "{{ is_state(betriebsmodus, modus_laden) }}"
+        sequence:
+          - action: select.select_option
+            target:
+              entity_id: "{{ betriebsmodus }}"
+            data:
+              option: "{{ modus_normal }}"
+          - action: number.set_value
+            target:
+              entity_id: "{{ ladestrom_begrenzung }}"
+            data:
+              value: "{{ [states(ladestrom_normal) | int(25), max_strom | int] | min }}"
+
+      - conditions:
+          - condition: trigger
+            id: neustart
+          - condition: template
+            value_template: "{{ not im_zeitfenster and is_state(betriebsmodus, modus_laden) }}"
         sequence:
           - action: select.select_option
             target:
