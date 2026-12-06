@@ -1,0 +1,181 @@
+blueprint:
+  name: Hausakku manuell aus dem Netz laden
+  description: >
+    Startet und beendet die Netzladung des Hausspeichers rein manuell über einen
+    Schalter. Der Ladestrom wird in Prozent eingestellt (1–100 %), 100 % entspricht
+    dem maximalen Ladestrom (Standard 25 A). Den Prozentwert kann man auch während
+    der Ladung ändern, der Wechselrichter wird sofort nachgeführt.
+    Beim Ausschalten geht der Wechselrichter in den Normalbetrieb zurück und der
+    normale Ladestrom wird wiederhergestellt.
+    Schaltet eine andere Automation den Wechselrichter während der Ladung aus dem
+    Lademodus, wird der Schalter automatisch ausgeschaltet, damit das Dashboard
+    stimmt. Getestet mit GoodWe-Wechselrichtern (Betriebsmodus "eco_charge" / "general").
+  domain: automation
+  source_url: https://github.com/alexbecker79/homeassistant-blueprints/blob/main/blueprints/automation/hausakku_netzladung_manuell.yaml
+  input:
+    einstellungen:
+      name: Bedienung (Helfer)
+      icon: mdi:gesture-tap-button
+      input:
+        schalter:
+          name: Schalter Netzladung
+          description: An = sofort aus dem Netz laden, Aus = Normalbetrieb.
+          selector:
+            entity:
+              filter:
+                - domain: input_boolean
+        prozent:
+          name: Ladestrom in Prozent
+          description: Zahlenwert 1–100 %. 100 % = maximaler Ladestrom (unten).
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+        ladestrom_normal:
+          name: Ladestrom normal (tagsüber)
+          description: Zahlenwert in Ampere, der nach dem Ausschalten wiederhergestellt wird.
+          selector:
+            entity:
+              filter:
+                - domain: input_number
+    wechselrichter:
+      name: Wechselrichter und Batterie
+      icon: mdi:solar-power-variant
+      input:
+        betriebsmodus:
+          name: Betriebsmodus des Wechselrichters
+          selector:
+            entity:
+              filter:
+                - domain: select
+        ladestrom_begrenzung:
+          name: Batterieladestrom-Begrenzung
+          description: Einstellbarer Ladestrom des Wechselrichters in Ampere.
+          selector:
+            entity:
+              filter:
+                - domain: number
+        max_strom:
+          name: Maximaler Ladestrom (= 100 %)
+          default: 25
+          selector:
+            number:
+              min: 1
+              max: 100
+              step: 1
+              unit_of_measurement: A
+        modus_laden:
+          name: Betriebsmodus zum Laden aus dem Netz
+          default: eco_charge
+          selector:
+            text:
+        modus_normal:
+          name: Betriebsmodus für den Normalbetrieb
+          default: general
+          selector:
+            text:
+
+mode: queued
+max: 5
+
+trigger_variables:
+  t_modus_laden: !input modus_laden
+
+variables:
+  schalter: !input schalter
+  prozent: !input prozent
+  ladestrom_normal: !input ladestrom_normal
+  betriebsmodus: !input betriebsmodus
+  ladestrom_begrenzung: !input ladestrom_begrenzung
+  max_strom: !input max_strom
+  modus_laden: !input modus_laden
+  modus_normal: !input modus_normal
+  # Prozent -> Ampere, ganzzahlig, mindestens 1 A, höchstens max_strom
+  strom_laden: >
+    {% set p = [[states(prozent) | float(100), 1] | max, 100] | min %}
+    {{ [[(p * (max_strom | float) / 100) | round(0) | int, 1] | max, max_strom | int] | min }}
+  strom_normal: "{{ [states(ladestrom_normal) | int(max_strom | int), max_strom | int] | min }}"
+
+triggers:
+  - trigger: state
+    entity_id: !input schalter
+    to: "on"
+    id: an
+  - trigger: state
+    entity_id: !input schalter
+    to: "off"
+    from: "on"
+    id: aus
+  - trigger: state
+    entity_id: !input prozent
+    id: prozent
+  - trigger: homeassistant
+    event: start
+    id: neustart
+  # Jemand anderes hat den Lademodus beendet (z. B. eine Nachtlade-Automation)
+  - trigger: state
+    entity_id: !input betriebsmodus
+    from: !input modus_laden
+    for:
+      seconds: 30
+    id: fremd_beendet
+
+conditions: []
+
+actions:
+  - choose:
+      # Laden starten, Prozent geändert oder nach Neustart wieder herstellen
+      - conditions:
+          - condition: trigger
+            id:
+              - an
+              - prozent
+              - neustart
+          - condition: template
+            value_template: "{{ is_state(schalter, 'on') }}"
+        sequence:
+          - action: number.set_value
+            target:
+              entity_id: "{{ ladestrom_begrenzung }}"
+            data:
+              value: "{{ strom_laden }}"
+          - if:
+              - condition: template
+                value_template: "{{ not is_state(betriebsmodus, modus_laden) }}"
+            then:
+              - action: select.select_option
+                target:
+                  entity_id: "{{ betriebsmodus }}"
+                data:
+                  option: "{{ modus_laden }}"
+
+      # Laden beenden
+      - conditions:
+          - condition: trigger
+            id: aus
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ is_state(betriebsmodus, modus_laden) }}"
+            then:
+              - action: select.select_option
+                target:
+                  entity_id: "{{ betriebsmodus }}"
+                data:
+                  option: "{{ modus_normal }}"
+          - action: number.set_value
+            target:
+              entity_id: "{{ ladestrom_begrenzung }}"
+            data:
+              value: "{{ strom_normal }}"
+
+      # Lademodus wurde von außen beendet: Schalter nachziehen
+      - conditions:
+          - condition: trigger
+            id: fremd_beendet
+          - condition: template
+            value_template: "{{ is_state(schalter, 'on') }}"
+        sequence:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: "{{ schalter }}"
