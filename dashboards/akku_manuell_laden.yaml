@@ -1,0 +1,88 @@
+# Dashboard-Ansicht „Akku manuell“ für den Blueprint „Hausakku manuell aus dem Netz laden“
+# Einfügen: Dashboard öffnen → Stift (Bearbeiten) → „+“ neben den Ansichts-Reitern
+#           → drei Punkte → „In YAML bearbeiten“ → alles ersetzen → Speichern.
+# Bei anderen Anlagen die Entitäten unten anpassen (Suchen & Ersetzen).
+# 25 = maximaler Ladestrom in A (100 %); bei anderen Akkus in der Statuszeile ändern.
+title: Akku manuell
+path: akku-manuell
+icon: mdi:battery-charging-wireless
+type: sections
+max_columns: 2
+sections:
+  - type: grid
+    cards:
+      - type: heading
+        heading: Manuelle Netzladung
+        icon: mdi:transmission-tower-import
+      - type: markdown
+        content: >-
+          {% set an = is_state('input_boolean.akku_sofortladung', 'on') %}
+          {% set p = states('input_number.akku_sofortladung_strom') | float(0) %}
+          {% set a = [[(p * 25 / 100) | round(0) | int, 1] | max, 25] | min %}
+          {% set soc = states('sensor.battery_state_of_charge') | float(0) %}
+          {% set modus = states('select.goodwe_betriebsmodus_des_wechselrichters') %}
+          {% if an and modus == 'eco_charge' %}
+          🔌 **Lädt aus dem Netz** mit {{ p | int }} % = **{{ a }} A**
+          ({{ states('sensor.battery_power') | float(0) | abs | round(0) | int }} W, Akku {{ soc | int }} %).
+          {% elif an %}
+          ⏳ Wird eingeschaltet … ({{ p | int }} % = {{ a }} A)
+          {% elif modus == 'eco_charge' %}
+          🌙 Manuell aus, aber der Wechselrichter lädt gerade aus dem Netz (Nachtladung).
+          {% else %}
+          ⏸️ Keine Netzladung. Beim Einschalten wird mit {{ p | int }} % = {{ a }} A geladen.
+          {% endif %}
+      - type: button
+        entity: input_boolean.akku_sofortladung
+        name: Netzladung
+        icon: mdi:battery-charging-high
+        show_state: true
+        tap_action:
+          action: toggle
+        grid_options:
+          columns: 12
+          rows: 2
+      - type: entities
+        state_color: true
+        entities:
+          - entity: input_boolean.akku_sofortladung
+            name: Netzladung an/aus
+          - entity: input_number.akku_sofortladung_strom
+            name: Ladestrom (100 % = 25 A)
+          - entity: input_number.batterieladestrom_normal
+            name: Ladestrom normal (nach dem Ausschalten)
+      - type: gauge
+        entity: sensor.battery_state_of_charge
+        name: Akku aktuell
+        min: 0
+        max: 100
+        needle: true
+        severity:
+          red: 0
+          yellow: 20
+          green: 50
+
+  - type: grid
+    cards:
+      - type: heading
+        heading: Status Wechselrichter
+        icon: mdi:solar-power-variant
+      - type: tile
+        entity: select.goodwe_betriebsmodus_des_wechselrichters
+        name: Betriebsmodus
+      - type: tile
+        entity: number.technikraum_goodwe_batterieladestrom_begrenzung
+        name: Ladestrom aktuell
+      - type: tile
+        entity: sensor.battery_power
+        name: Batterieleistung
+      - type: tile
+        entity: sensor.battery_voltage
+        name: Batteriespannung
+      - type: history-graph
+        title: Letzte 24 Stunden
+        hours_to_show: 24
+        entities:
+          - entity: sensor.battery_state_of_charge
+            name: Ladezustand
+          - entity: sensor.battery_power
+            name: Batterieleistung
