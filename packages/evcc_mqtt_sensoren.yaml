@@ -1,0 +1,32 @@
+# MQTT-Sensoren für evcc (Ladepunkt 1), passend zum Blueprint evcc_ladeplan_soc.yaml.
+# Einbinden: Inhalt in configuration.yaml einfügen (bzw. unter einem vorhandenen
+# "mqtt:" ergänzen) oder als Package laden, danach Home Assistant neu starten.
+# Entstehende Entitäten: sensor.evcc_fahrzeug_soc, sensor.evcc_fahrzeug,
+# sensor.evcc_lademodus, binary_sensor.evcc_auto_angesteckt, binary_sensor.evcc_ladeplan_aktiv
+# Anderes MQTT-Präfix oder anderer Ladepunkt: "evcc/loadpoints/1" anpassen.
+mqtt:
+  sensor:
+    - name: "evcc Fahrzeug SoC"
+      unique_id: evcc_lp1_vehicle_soc
+      state_topic: "evcc/loadpoints/1/vehicleSoc"
+      unit_of_measurement: "%"
+      device_class: battery
+      state_class: measurement
+    - name: "evcc Fahrzeug"
+      unique_id: evcc_lp1_vehicle_name
+      state_topic: "evcc/loadpoints/1/vehicleName"
+    - name: "evcc Lademodus"
+      unique_id: evcc_lp1_mode
+      state_topic: "evcc/loadpoints/1/mode"
+  binary_sensor:
+    - name: "evcc Auto angesteckt"
+      unique_id: evcc_lp1_connected
+      state_topic: "evcc/loadpoints/1/connected"
+      payload_on: "true"
+      payload_off: "false"
+      device_class: plug
+    - name: "evcc Ladeplan aktiv"
+      unique_id: evcc_lp1_plan_active
+      state_topic: "evcc/loadpoints/1/planActive"
+      payload_on: "true"
+      payload_off: "false"

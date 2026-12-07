@@ -85,3 +85,23 @@ Beim Blueprint „Hausakku nachts aus dem Netz laden (einfach)“ reicht es, im 
 Dann gilt: Solange „Akku Sofortladung“ an ist, hält sich die Nachtladung komplett heraus. Ausgeschaltet wird nur über den Schalter.
 
 **Achtung:** Die manuelle Ladung hat kein Ziel und keine Zeitgrenze. Im Lademodus entlädt sich der Akku nicht ins Haus. Nach dem Laden also wieder ausschalten.
+
+## evcc-Ladeplan abhängig vom Ladezustand (MQTT)
+
+Prüft zu einer festen Uhrzeit (Standard 22:00), ob das Auto an der Wallbox angesteckt ist und wie voll es ist. Liegt der Ladezustand unter der Schwelle (Standard 50 %), setzt die Automation in evcc einen Ladeplan (Standard 70 % bis 06:00). Sonst wird ein vorhandener Plan gelöscht. Home Assistant spricht dafür per MQTT direkt mit evcc, eine HACS-Integration ist nicht nötig.
+
+[![Blueprint importieren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Falexbecker79%2Fhomeassistant-blueprints%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fevcc_ladeplan_soc.yaml)
+
+Import-Link für „Blueprint importieren“ in Home Assistant:
+
+```
+https://github.com/alexbecker79/homeassistant-blueprints/blob/main/blueprints/automation/evcc_ladeplan_soc.yaml
+```
+
+### Voraussetzungen
+
+- evcc ist mit demselben MQTT-Broker verbunden wie Home Assistant (Abschnitt `mqtt:` in der evcc-Konfiguration, Präfix Standard `evcc`).
+- MQTT-Sensoren aus [`packages/evcc_mqtt_sensoren.yaml`](packages/evcc_mqtt_sensoren.yaml) in `configuration.yaml` einfügen und Home Assistant neu starten. Sie liefern Ladezustand, „angesteckt“, Fahrzeugname, Lademodus und „Ladeplan aktiv“ von Ladepunkt 1.
+- Ein Schalter-Helfer, z. B. „ID5 Nachtplan“ (`input_boolean.id5_nachtplan`).
+- Der Fahrzeugname aus evcc, wie er unter `evcc/loadpoints/1/vehicleName` steht (z. B. `id5` oder `db:1`), z. B. im MQTT Explorer nachsehen.
+- Lademodus in evcc auf PV bzw. Smart: Ladepläne greifen nur dort.
