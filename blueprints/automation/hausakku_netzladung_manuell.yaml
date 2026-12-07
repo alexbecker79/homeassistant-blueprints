@@ -1,15 +1,23 @@
 blueprint:
-  name: Hausakku manuell aus dem Netz laden
+  name: Hausakku manuell aus dem Netz laden (evcc)
   description: >
     Startet und beendet die Netzladung des Hausspeichers rein manuell über einen
-    Schalter. Der Ladestrom wird in Prozent eingestellt (1–100 %), 100 % entspricht
-    dem maximalen Ladestrom (Standard 25 A). Den Prozentwert kann man auch während
-    der Ladung ändern, der Wechselrichter wird sofort nachgeführt.
-    Beim Ausschalten geht der Wechselrichter in den Normalbetrieb zurück und der
-    normale Ladestrom wird wiederhergestellt.
-    Schaltet eine andere Automation den Wechselrichter während der Ladung aus dem
-    Lademodus, wird der Schalter automatisch ausgeschaltet, damit das Dashboard
-    stimmt. Getestet mit GoodWe-Wechselrichtern (Betriebsmodus "eco_charge" / "general").
+    Schalter. Geladen wird über evcc: Solange der Schalter an ist, sendet die
+    Automation alle 30 Sekunden den Batteriemodus "charge" per MQTT an evcc.
+    evcc setzt den Modus nach 60 Sekunden ohne Auffrischung selbst zurück. Fällt
+    Home Assistant aus, endet die Ladung also nach spätestens einer Minute.
+
+    Die Ladeleistung wird über die Batterieladestrom-Begrenzung des Wechselrichters
+    gedrosselt. Der Ladestrom wird in Prozent eingestellt (1–100 %), 100 % entspricht
+    dem maximalen Ladestrom (Standard 25 A). Änderungen während der Ladung werden
+    sofort übernommen. Die Obergrenze der Ladeleistung legt evcc fest
+    (maxchargepower in der Wechselrichter-Vorlage).
+
+    Beim Ausschalten wird "normal" an evcc gesendet und der normale Ladestrom
+    wiederhergestellt.
+
+    Voraussetzungen: evcc steuert den Hausspeicher (Batterie mit Steuerung in evcc
+    eingerichtet) und ist mit demselben MQTT-Broker verbunden wie Home Assistant.
   domain: automation
   source_url: https://github.com/alexbecker79/homeassistant-blueprints/blob/main/blueprints/automation/hausakku_netzladung_manuell.yaml
   input:
@@ -39,15 +47,9 @@ blueprint:
               filter:
                 - domain: input_number
     wechselrichter:
-      name: Wechselrichter und Batterie
+      name: Wechselrichter und evcc
       icon: mdi:solar-power-variant
       input:
-        betriebsmodus:
-          name: Betriebsmodus des Wechselrichters
-          selector:
-            entity:
-              filter:
-                - domain: select
         ladestrom_begrenzung:
           name: Batterieladestrom-Begrenzung
           description: Einstellbarer Ladestrom des Wechselrichters in Ampere.
@@ -64,32 +66,23 @@ blueprint:
               max: 100
               step: 1
               unit_of_measurement: A
-        modus_laden:
-          name: Betriebsmodus zum Laden aus dem Netz
-          default: eco_charge
-          selector:
-            text:
-        modus_normal:
-          name: Betriebsmodus für den Normalbetrieb
-          default: general
+        mqtt_topic:
+          name: MQTT-Topic für den evcc-Batteriemodus
+          description: Standard bei evcc mit Topic-Präfix "evcc".
+          default: evcc/site/batteryMode/set
           selector:
             text:
 
 mode: queued
 max: 5
 
-trigger_variables:
-  t_modus_laden: !input modus_laden
-
 variables:
   schalter: !input schalter
   prozent: !input prozent
   ladestrom_normal: !input ladestrom_normal
-  betriebsmodus: !input betriebsmodus
   ladestrom_begrenzung: !input ladestrom_begrenzung
   max_strom: !input max_strom
-  modus_laden: !input modus_laden
-  modus_normal: !input modus_normal
+  mqtt_topic: !input mqtt_topic
   # Prozent -> Ampere, ganzzahlig, mindestens 1 A, höchstens max_strom
   strom_laden: >
     {% set p = [[states(prozent) | float(100), 1] | max, 100] | min %}
@@ -112,13 +105,10 @@ triggers:
   - trigger: homeassistant
     event: start
     id: neustart
-  # Jemand anderes hat den Lademodus beendet (z. B. eine Nachtlade-Automation)
-  - trigger: state
-    entity_id: !input betriebsmodus
-    from: !input modus_laden
-    for:
-      seconds: 30
-    id: fremd_beendet
+  # evcc setzt den Batteriemodus nach 60 s zurück, daher alle 30 s auffrischen
+  - trigger: time_pattern
+    seconds: "/30"
+    id: takt
 
 conditions: []
 
@@ -139,43 +129,34 @@ actions:
               entity_id: "{{ ladestrom_begrenzung }}"
             data:
               value: "{{ strom_laden }}"
-          - if:
-              - condition: template
-                value_template: "{{ not is_state(betriebsmodus, modus_laden) }}"
-            then:
-              - action: select.select_option
-                target:
-                  entity_id: "{{ betriebsmodus }}"
-                data:
-                  option: "{{ modus_laden }}"
+          - action: mqtt.publish
+            data:
+              topic: "{{ mqtt_topic }}"
+              payload: charge
+
+      # Ladung am Laufen halten
+      - conditions:
+          - condition: trigger
+            id: takt
+          - condition: template
+            value_template: "{{ is_state(schalter, 'on') }}"
+        sequence:
+          - action: mqtt.publish
+            data:
+              topic: "{{ mqtt_topic }}"
+              payload: charge
 
       # Laden beenden
       - conditions:
           - condition: trigger
             id: aus
         sequence:
-          - if:
-              - condition: template
-                value_template: "{{ is_state(betriebsmodus, modus_laden) }}"
-            then:
-              - action: select.select_option
-                target:
-                  entity_id: "{{ betriebsmodus }}"
-                data:
-                  option: "{{ modus_normal }}"
+          - action: mqtt.publish
+            data:
+              topic: "{{ mqtt_topic }}"
+              payload: normal
           - action: number.set_value
             target:
               entity_id: "{{ ladestrom_begrenzung }}"
             data:
               value: "{{ strom_normal }}"
-
-      # Lademodus wurde von außen beendet: Schalter nachziehen
-      - conditions:
-          - condition: trigger
-            id: fremd_beendet
-          - condition: template
-            value_template: "{{ is_state(schalter, 'on') }}"
-        sequence:
-          - action: input_boolean.turn_off
-            target:
-              entity_id: "{{ schalter }}"

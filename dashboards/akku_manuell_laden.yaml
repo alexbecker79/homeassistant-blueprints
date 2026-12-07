@@ -2,6 +2,7 @@
 # Einfügen: Dashboard öffnen → Stift (Bearbeiten) → „+“ neben den Ansichts-Reitern
 #           → drei Punkte → „In YAML bearbeiten“ → alles ersetzen → Speichern.
 # Bei anderen Anlagen die Entitäten unten anpassen (Suchen & Ersetzen).
+# Geladen wird über evcc (MQTT), siehe Blueprint.
 # 25 = maximaler Ladestrom in A (100 %); bei anderen Akkus in der Statuszeile ändern.
 title: Akku manuell
 path: akku-manuell
@@ -20,16 +21,12 @@ sections:
           {% set p = states('input_number.akku_sofortladung_strom') | float(0) %}
           {% set a = [[(p * 25 / 100) | round(0) | int, 1] | max, 25] | min %}
           {% set soc = states('sensor.battery_state_of_charge') | float(0) %}
-          {% set modus = states('select.goodwe_betriebsmodus_des_wechselrichters') %}
-          {% if an and modus == 'eco_charge' %}
-          🔌 **Lädt aus dem Netz** mit {{ p | int }} % = **{{ a }} A**
-          ({{ states('sensor.battery_power') | float(0) | abs | round(0) | int }} W, Akku {{ soc | int }} %).
-          {% elif an %}
-          ⏳ Wird eingeschaltet … ({{ p | int }} % = {{ a }} A)
-          {% elif modus == 'eco_charge' %}
-          🌙 Manuell aus, aber der Wechselrichter lädt gerade aus dem Netz (Nachtladung).
+          {% set w = states('sensor.battery_power') | float(0) %}
+          {% if an %}
+          🔌 **Lädt über evcc aus dem Netz** mit {{ p | int }} % = **{{ a }} A**
+          ({{ w | abs | round(0) | int }} W, Akku {{ soc | int }} %).
           {% else %}
-          ⏸️ Keine Netzladung. Beim Einschalten wird mit {{ p | int }} % = {{ a }} A geladen.
+          ⏸️ Keine manuelle Netzladung. Beim Einschalten wird mit {{ p | int }} % = {{ a }} A geladen.
           {% endif %}
       - type: button
         entity: input_boolean.akku_sofortladung
@@ -66,9 +63,6 @@ sections:
       - type: heading
         heading: Status Wechselrichter
         icon: mdi:solar-power-variant
-      - type: tile
-        entity: select.goodwe_betriebsmodus_des_wechselrichters
-        name: Betriebsmodus
       - type: tile
         entity: number.technikraum_goodwe_batterieladestrom_begrenzung
         name: Ladestrom aktuell
